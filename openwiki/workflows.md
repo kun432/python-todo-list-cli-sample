@@ -10,7 +10,7 @@ uv run todo.py add "Task name" --priority high
 ```
 
 Behavior:
-- loads existing items from `.todos.json`
+- loads existing items from `.todos.sqlite3`
 - assigns the next numeric ID
 - stores the new item with `done = False`
 - prints a confirmation message that includes the ID and priority
@@ -71,7 +71,7 @@ Behavior:
 - prints a final confirmation message
 
 ## Storage and working directory implications
-Because storage is relative to the current working directory, the same command can operate on different `.todos.json` files depending on where it is run.
+Because storage is relative to the current working directory, the same command can operate on different `.todos.sqlite3` databases depending on where it is run.
 That is an intentional behavior to keep the app lightweight, but it is important to remember in tests and when debugging.
 
 ## Source references

@@ -19,4 +19,4 @@ uv run todo.py clear --yes
 `--priority`には`high`、`normal`、`low`を指定できます。省略した場合は`normal`です。
 `list`ではpriorityの高い順に表示されます。
 
-ToDoはカレントディレクトリの`.todos.json`に保存されます。
+ToDoはカレントディレクトリの`.todos.sqlite3`に保存されます。

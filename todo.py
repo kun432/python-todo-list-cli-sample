@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import json
+import sqlite3
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
@@ -19,7 +19,7 @@ class Priority(StrEnum):
 
 app = typer.Typer(help="A simple ToDo list CLI.")
 console = Console()
-TODO_FILE = Path(".todos.json")
+TODO_DB = Path(".todos.sqlite3")
 PRIORITY_ORDER = {
     Priority.HIGH: 0,
     Priority.NORMAL: 1,
@@ -27,25 +27,70 @@ PRIORITY_ORDER = {
 }
 
 
-def load_todos() -> list[dict[str, Any]]:
-    if not TODO_FILE.exists():
-        return []
+def connect_db() -> sqlite3.Connection:
+    connection = sqlite3.connect(TODO_DB)
+    connection.row_factory = sqlite3.Row
+    return connection
 
+
+def init_db(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS todos (
+            id INTEGER PRIMARY KEY,
+            title TEXT NOT NULL,
+            done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),
+            priority TEXT NOT NULL
+        )
+        """
+    )
+
+
+def load_todos() -> list[dict[str, Any]]:
     try:
-        data = json.loads(TODO_FILE.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        console.print("[red]Could not read .todos.json. The file is invalid JSON.[/red]")
+        with connect_db() as connection:
+            init_db(connection)
+            rows = connection.execute(
+                "SELECT id, title, done, priority FROM todos ORDER BY id"
+            ).fetchall()
+    except sqlite3.DatabaseError:
+        console.print("[red]Could not read .todos.sqlite3. The database is invalid.[/red]")
         raise typer.Exit(1) from None
 
-    if not isinstance(data, list):
-        console.print("[red]Could not read .todos.json. Expected a list.[/red]")
-        raise typer.Exit(1)
-
-    return data
+    return [
+        {
+            "id": int(row["id"]),
+            "title": row["title"],
+            "done": bool(row["done"]),
+            "priority": row["priority"],
+        }
+        for row in rows
+    ]
 
 
 def save_todos(todos: list[dict[str, Any]]) -> None:
-    TODO_FILE.write_text(json.dumps(todos, indent=2), encoding="utf-8")
+    try:
+        with connect_db() as connection:
+            init_db(connection)
+            connection.execute("DELETE FROM todos")
+            connection.executemany(
+                """
+                INSERT INTO todos (id, title, done, priority)
+                VALUES (:id, :title, :done, :priority)
+                """,
+                [
+                    {
+                        "id": int(todo["id"]),
+                        "title": str(todo["title"]),
+                        "done": int(bool(todo["done"])),
+                        "priority": str(todo["priority"]),
+                    }
+                    for todo in todos
+                ],
+            )
+    except sqlite3.DatabaseError:
+        console.print("[red]Could not write .todos.sqlite3.[/red]")
+        raise typer.Exit(1) from None
 
 
 def next_id(todos: list[dict[str, Any]]) -> int:

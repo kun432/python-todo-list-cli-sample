@@ -1,4 +1,4 @@
-import json
+import sqlite3
 
 import todo
 from typer.testing import CliRunner
@@ -8,12 +8,25 @@ runner = CliRunner()
 
 
 def read_todos(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    with sqlite3.connect(path) as connection:
+        rows = connection.execute(
+            "SELECT id, title, done, priority FROM todos ORDER BY id"
+        ).fetchall()
+
+    return [
+        {
+            "id": row[0],
+            "title": row[1],
+            "done": bool(row[2]),
+            "priority": row[3],
+        }
+        for row in rows
+    ]
 
 
 def test_add_saves_todo_with_priority(tmp_path, monkeypatch):
-    todo_file = tmp_path / ".todos.json"
-    monkeypatch.setattr(todo, "TODO_FILE", todo_file)
+    todo_db = tmp_path / ".todos.sqlite3"
+    monkeypatch.setattr(todo, "TODO_DB", todo_db)
 
     result = runner.invoke(
         todo.app,
@@ -22,7 +35,7 @@ def test_add_saves_todo_with_priority(tmp_path, monkeypatch):
 
     assert result.exit_code == 0
     assert "Added #1 (high): Buy milk" in result.output
-    assert read_todos(todo_file) == [
+    assert read_todos(todo_db) == [
         {
             "id": 1,
             "title": "Buy milk",
@@ -33,18 +46,18 @@ def test_add_saves_todo_with_priority(tmp_path, monkeypatch):
 
 
 def test_add_uses_normal_priority_by_default(tmp_path, monkeypatch):
-    todo_file = tmp_path / ".todos.json"
-    monkeypatch.setattr(todo, "TODO_FILE", todo_file)
+    todo_db = tmp_path / ".todos.sqlite3"
+    monkeypatch.setattr(todo, "TODO_DB", todo_db)
 
     result = runner.invoke(todo.app, ["add", "Write notes"])
 
     assert result.exit_code == 0
-    assert read_todos(todo_file)[0]["priority"] == "normal"
+    assert read_todos(todo_db)[0]["priority"] == "normal"
 
 
 def test_list_sorts_by_priority(tmp_path, monkeypatch):
-    todo_file = tmp_path / ".todos.json"
-    monkeypatch.setattr(todo, "TODO_FILE", todo_file)
+    todo_db = tmp_path / ".todos.sqlite3"
+    monkeypatch.setattr(todo, "TODO_DB", todo_db)
 
     runner.invoke(todo.app, ["add", "Low task", "--priority", "low"])
     runner.invoke(todo.app, ["add", "High task", "--priority", "high"])
@@ -58,8 +71,8 @@ def test_list_sorts_by_priority(tmp_path, monkeypatch):
 
 
 def test_done_hides_item_from_default_list(tmp_path, monkeypatch):
-    todo_file = tmp_path / ".todos.json"
-    monkeypatch.setattr(todo, "TODO_FILE", todo_file)
+    todo_db = tmp_path / ".todos.sqlite3"
+    monkeypatch.setattr(todo, "TODO_DB", todo_db)
 
     runner.invoke(todo.app, ["add", "First task"])
     runner.invoke(todo.app, ["add", "Second task"])
@@ -69,15 +82,15 @@ def test_done_hides_item_from_default_list(tmp_path, monkeypatch):
     list_all_result = runner.invoke(todo.app, ["list", "--all"])
 
     assert done_result.exit_code == 0
-    assert read_todos(todo_file)[0]["done"] is True
+    assert read_todos(todo_db)[0]["done"] is True
     assert "First task" not in list_result.output
     assert "Second task" in list_result.output
     assert "First task" in list_all_result.output
 
 
 def test_delete_removes_todo(tmp_path, monkeypatch):
-    todo_file = tmp_path / ".todos.json"
-    monkeypatch.setattr(todo, "TODO_FILE", todo_file)
+    todo_db = tmp_path / ".todos.sqlite3"
+    monkeypatch.setattr(todo, "TODO_DB", todo_db)
 
     runner.invoke(todo.app, ["add", "Keep"])
     runner.invoke(todo.app, ["add", "Delete me"])
@@ -85,12 +98,12 @@ def test_delete_removes_todo(tmp_path, monkeypatch):
     result = runner.invoke(todo.app, ["delete", "2"])
 
     assert result.exit_code == 0
-    assert [item["title"] for item in read_todos(todo_file)] == ["Keep"]
+    assert [item["title"] for item in read_todos(todo_db)] == ["Keep"]
 
 
 def test_invalid_priority_fails(tmp_path, monkeypatch):
-    todo_file = tmp_path / ".todos.json"
-    monkeypatch.setattr(todo, "TODO_FILE", todo_file)
+    todo_db = tmp_path / ".todos.sqlite3"
+    monkeypatch.setattr(todo, "TODO_DB", todo_db)
 
     result = runner.invoke(
         todo.app,
@@ -98,4 +111,4 @@ def test_invalid_priority_fails(tmp_path, monkeypatch):
     )
 
     assert result.exit_code != 0
-    assert not todo_file.exists()
+    assert not todo_db.exists()
